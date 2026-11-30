@@ -13,11 +13,26 @@ Les traductions suivent le glossaire officiel (glossaire.csv), inclus dans les c
 
 Post-traitement appliqué à chaque page EN écrite :
 - les images FR sont remplacées par leur version EN (table scripts/images-en.json) ;
+- les liens externes FR sont remplacés par leur équivalent EN (table scripts/liens-en.csv) ;
 - les lignes « 🌐 English version of this image » sont supprimées.
+
+Table des liens (scripts/liens-en.csv, colonnes fr, en, commentaire, pages) :
+- format Excel français : séparateur « ; », UTF-8 avec BOM (le script lit aussi un CSV
+  à virgules et un CSV réenregistré par Excel en Windows-1252) ;
+- colonne « identique ? » : formule Excel =SI(A=B;…) écrite par --inventaire-liens, ignorée
+  à la lecture ;
+- une ligne par lien externe des pages FR ; colonne en = fr tant qu'il n'y a pas d'équivalent ;
+- une URL fr terminée par * est un préfixe : « https://x.org/fr/* » → « https://x.org/en/* » ;
+- les liens vers le guide lui-même (bilancarbone-methode.com, espaces app.gitbook.com) n'y
+  figurent pas : GitBook les gère déjà dans chaque langue ;
+- `python scripts/translate.py --inventaire-liens` ajoute les nouveaux liens FR à la table
+  (colonne en = fr) et met à jour la colonne pages, sans toucher aux équivalents saisis.
+Quand une des deux tables change sur main, elle est réappliquée à toutes les pages EN.
 
 Variables d'environnement :
 - FILES             chemins des pages FR à traiter (séparés par des espaces)
 - BASE_REF          commit FR de référence pour la comparaison (défaut : HEAD~1)
+- REAPPLY=1         réapplique les tables images/liens à toutes les pages EN existantes
 - ANTHROPIC_API_KEY clé API (inutile en DRY_RUN)
 - DRY_RUN=1         n'appelle pas l'API : les traductions sont remplacées par « [EN] <texte FR> »
 - FR_DIR / EN_DIR   dossiers des deux branches (défaut : fr / en)
@@ -26,6 +41,7 @@ Variables d'environnement :
 import csv
 import difflib
 import html
+import io
 import json
 import os
 import pathlib
@@ -40,14 +56,19 @@ FR_DIR = pathlib.Path(os.environ.get("FR_DIR", "fr"))
 EN_DIR = pathlib.Path(os.environ.get("EN_DIR", "en"))
 BASE_REF = os.environ.get("BASE_REF") or "HEAD~1"
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
+REAPPLY = os.environ.get("REAPPLY") == "1"
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+LINKS_FILE = "scripts/liens-en.csv"
 
-# Pages jamais traduites automatiquement.
-EXCLUDED = {
-    "annexes/glossaire.md",  # EN réorganisé par ordre alphabétique anglais : maintenu à la main
-    "COHERENCE-METHODO-GLOSSAIRE.md",  # documents de travail internes, hors GitBook
+# Documents de travail internes, hors GitBook : jamais traduits ni modifiés.
+INTERNAL_DOCS = {
+    "COHERENCE-METHODO-GLOSSAIRE.md",
     "PROPOSITION-AJOUTS-GLOSSAIRE.md",
     "TUTO-NOUVEAU-GITBOOK.md",
+}
+# Pages jamais traduites automatiquement.
+EXCLUDED = INTERNAL_DOCS | {
+    "annexes/glossaire.md",  # EN réorganisé par ordre alphabétique anglais : maintenu à la main
 }
 
 SYSTEM = """Tu es traducteur technique français → anglais pour la documentation
@@ -186,15 +207,132 @@ def apply_image_map(text):
     return text
 
 
+# ---------------------------------------------------------------- liens externes EN
+
+# URL dans du markdown : s'arrête aux espaces, guillemets, chevrons, parenthèses et
+# crochets, sauf s'ils sont échappés par GitBook (« \( », « \& »… et « \[…] », dont le
+# crochet fermant n'est pas échappé, ex. liens Canva « utm_content=DA\[%E2%80%A6]m_… »).
+URL_RE = re.compile(r"https?://(?:\\\[[^\]\s]*\]|\\.|[^\s<>\"'`()\[\]\\])+")
+# Ponctuation collée à la fin d'une URL nue (« voir https://x.org. »)
+URL_TRAILING_RE = re.compile(r"(?:[.,;:!?*»]|&#x20;)+$")
+# Liens vers le guide lui-même : gérés par GitBook dans chaque langue, hors table.
+GUIDE_URL_RE = re.compile(r"^https?://((www\.)?bilancarbone-methode\.com|app\.gitbook\.com)(/|$)")
+LINK_COLUMNS = ["fr", "en", "commentaire", "pages"]
+# Colonne calculée par Excel (formule en français), ignorée à la lecture.
+STATUS_COLUMN = "identique ?"
+STATUS_FORMULA = '=SI(A{n}=B{n};"Identique";"Différent")'
+LINKS_DELIMITER = ";"  # séparateur attendu par Excel en français
+PAGES_SEP = ", "       # séparateur des pages dans la colonne pages
+
+
+def url_key(raw):
+    """URL telle qu'écrite dans la table : sans échappements markdown ni entités HTML."""
+    return html.unescape(re.sub(r"\\(.)", r"\1", raw))
+
+
+def split_url(raw):
+    """(URL, ponctuation de fin à laisser en place)."""
+    m = URL_TRAILING_RE.search(raw)
+    return (raw[: m.start()], raw[m.start():]) if m else (raw, "")
+
+
+def external_urls(text):
+    """URL externes (hors guide) d'un texte, sous leur forme de table."""
+    urls = (url_key(split_url(m.group(0))[0]) for m in URL_RE.finditer(text))
+    return [u for u in urls if not GUIDE_URL_RE.match(u)]
+
+
+def read_link_rows(text):
+    text = text.lstrip("﻿")  # BOM éventuel
+    header = text.split("\n", 1)[0]
+    delimiter = ";" if header.count(";") >= header.count(",") else ","
+    return [
+        {c: (row.get(c) or "").strip() for c in LINK_COLUMNS}
+        for row in csv.DictReader(io.StringIO(text), delimiter=delimiter)
+        if (row.get("fr") or "").strip()
+    ]
+
+
+class LinkMap:
+    """Correspondances FR → EN, exactes ou par préfixe (URL terminée par *)."""
+
+    def __init__(self, pairs=()):
+        self.exact, self.prefixes = {}, []
+        for fr, en in pairs:
+            self.add(fr, en)
+
+    def add(self, fr, en):
+        en = en or fr
+        if fr.endswith("*"):
+            self.prefixes.append((fr[:-1], en.rstrip("*")))
+            self.prefixes.sort(key=lambda p: -len(p[0]))  # préfixe le plus long d'abord
+        else:
+            self.exact[fr] = en
+
+    def covers(self, url):
+        return url in self.exact or any(url.startswith(p) for p, _ in self.prefixes)
+
+    def lookup(self, url):
+        if url in self.exact:
+            return self.exact[url]
+        for prefix, target in self.prefixes:
+            if url.startswith(prefix):
+                return target + url[len(prefix):]
+        return None
+
+    def apply(self, text):
+        def repl(m):
+            raw, trailing = split_url(m.group(0))
+            target = self.lookup(url_key(raw))
+            if target is None or target == url_key(raw):
+                return m.group(0)
+            return target + trailing
+
+        return URL_RE.sub(repl, text)
+
+
+def load_link_rows():
+    path = SCRIPT_DIR / "liens-en.csv"
+    if not path.exists():
+        return []
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:  # réenregistré par Excel au format « CSV (point-virgule) »
+        text = data.decode("cp1252")
+    return read_link_rows(text)
+
+
+LINK_ROWS = load_link_rows()
+LINK_MAP = LinkMap((r["fr"], r["en"]) for r in LINK_ROWS)
+
+
+def reapply_link_map():
+    """Table de liens pour la réapplication à toutes les pages EN : en plus des
+    correspondances FR → EN, un équivalent EN modifié dans la table (ancien EN → nouvel
+    EN) est aussi remplacé dans les pages où l'ancien avait déjà été appliqué."""
+    link_map = LinkMap((r["fr"], r["en"]) for r in LINK_ROWS)
+    old_text = git_show(BASE_REF, LINKS_FILE)
+    if old_text:
+        new_en = {r["fr"]: r["en"] or r["fr"] for r in LINK_ROWS}
+        for row in read_link_rows(old_text):
+            old_en = row["en"] or row["fr"]
+            target = new_en.get(row["fr"])
+            if target and old_en != target and not link_map.covers(old_en.rstrip("*")):
+                link_map.add(old_en, target)
+    return link_map
+
+
 # Ligne « 🌐 English version of this image » avec la ligne vide qui la précède.
 LINK_LINE_RE = re.compile(r"\n[ \t]*\n[^\n]*🌐[^\n]*English version[^\n]*(?=\n|$)")
 
 
-def postprocess(content):
-    """Modifie uniquement les chemins d'images et les lignes « English version »,
-    sans toucher au reste de la mise en forme."""
+def postprocess(content, link_map=None):
+    """Modifie uniquement les chemins d'images, les liens externes et les lignes
+    « English version », sans toucher au reste de la mise en forme."""
     content = content.replace("\r\n", "\n")
-    return LINK_LINE_RE.sub("", apply_image_map(content))
+    content = (link_map or LINK_MAP).apply(apply_image_map(content))
+    return LINK_LINE_RE.sub("", content)
 
 
 # ---------------------------------------------------------------- appels API
@@ -401,6 +539,9 @@ def process(rel_path):
         print(f"[IGNORÉ] {rel_path} : absent côté FR")
         return
     new_fr = fr_path.read_text(encoding="utf-8")
+    for url in dict.fromkeys(external_urls(new_fr)):
+        if not LINK_MAP.covers(url):
+            warn(rel_path, f"lien externe absent de {LINKS_FILE}, laissé tel quel : {url}")
 
     if not en_path.exists():
         print(f"[NOUVELLE PAGE] {rel_path}")
@@ -427,9 +568,65 @@ def process(rel_path):
         print("  → page EN écrite")
 
 
+def reapply_tables():
+    """Réapplique les tables images/liens à toutes les pages EN existantes (après une
+    modification de scripts/images-en.json ou scripts/liens-en.csv)."""
+    link_map = reapply_link_map()
+    for en_path in sorted(EN_DIR.rglob("*.md")):
+        rel_path = en_path.relative_to(EN_DIR).as_posix()
+        if rel_path.startswith(".git/") or rel_path in INTERNAL_DOCS:
+            continue
+        en = en_path.read_text(encoding="utf-8")
+        updated = postprocess(en, link_map)
+        if updated != en.replace("\r\n", "\n"):
+            en_path.write_text(updated, encoding="utf-8", newline="\n")
+            print(f"[TABLES] {rel_path} : images/liens mis à jour")
+
+
+def link_inventory():
+    """Met à jour scripts/liens-en.csv à partir des pages FR du dépôt : ajoute les
+    nouveaux liens externes (colonne en = fr), recalcule la colonne pages, conserve
+    les équivalents et commentaires saisis. Une ligne qui n'est plus utilisée est
+    supprimée, sauf si elle a un équivalent EN ou un commentaire."""
+    root = SCRIPT_DIR.parent
+    rows = {r["fr"]: r for r in LINK_ROWS}
+    link_map = LinkMap((r["fr"], r["en"]) for r in LINK_ROWS if r["fr"].endswith("*"))
+    pages = {}
+    for path in sorted(root.rglob("*.md")):
+        rel_path = path.relative_to(root).as_posix()
+        if rel_path.startswith(".") or rel_path in INTERNAL_DOCS:
+            continue
+        for url in external_urls(path.read_text(encoding="utf-8")):
+            if url in rows or not link_map.covers(url):  # couvert par un préfixe : pas de ligne
+                pages.setdefault(url, set()).add(rel_path)
+    for url in pages:
+        rows.setdefault(url, {"fr": url, "en": url, "commentaire": "", "pages": ""})
+    result = []
+    for url, row in rows.items():
+        row["pages"] = PAGES_SEP.join(sorted(pages.get(url, ())))
+        used = row["pages"] or url.endswith("*")
+        if used or row["en"] not in ("", url) or row["commentaire"]:
+            result.append(row)
+    result.sort(key=lambda r: (r["pages"].split(PAGES_SEP)[0] if r["pages"] else "~", r["fr"]))
+    with (SCRIPT_DIR / "liens-en.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        fieldnames = LINK_COLUMNS[:2] + [STATUS_COLUMN] + LINK_COLUMNS[2:]
+        writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=LINKS_DELIMITER,
+                                lineterminator="\n")
+        writer.writeheader()
+        for n, row in enumerate(result, start=2):  # ligne 1 = en-têtes
+            writer.writerow({**row, STATUS_COLUMN: STATUS_FORMULA.format(n=n)})
+    added = len(set(pages) - {r["fr"] for r in LINK_ROWS})
+    print(f"{LINKS_FILE} : {len(result)} lignes ({added} nouveaux liens)")
+
+
 def main():
+    if "--inventaire-liens" in sys.argv:
+        link_inventory()
+        return
     files = [f.strip() for f in os.environ.get("FILES", "").split() if f.strip()]
     errors = []
+    if REAPPLY:
+        reapply_tables()
     for rel_path in files:
         if not rel_path.endswith(".md"):
             continue
