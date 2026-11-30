@@ -168,11 +168,11 @@ It also includes the following "special" reports: "Special Report on Global Warm
 
 With the 6th report, SSP (Shared Socio-economic Pathways) scenarios replace the RCP (Representative Concentration Pathways) scenarios previously used. Five SSP scenarios are proposed. SSP2-4.5, equivalent to RCP8.5, being the most probable, represents the pace of emission evolution without major variation ("business as usual", i.e. the continuation of current emissions).
 
-The reports are approved by the 195 UN member states. [The AR6 was approved on Sunday 27 February 2022.](https://www.ipcc.ch/report/ar6/wg2/resources/press/press-release-french/)
+The reports are approved by the 195 UN member states. [The AR6 was approved on Sunday 27 February 2022.](https://www.ipcc.ch/report/ar6/wg2/resources/press/press-release/)
 
 For more information, you can consult:
 
-:link: the summary for policymakers of the first part of the report, in French, by following [this link](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WG1_SPM_French.pdf)
+:link: the summary for policymakers of the first part of the report, in French, by following [this link](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_SPM.pdf)
 
 :link: the reports, by following [this link](https://report.ipcc.ch/ar6syr/index.html)
 
@@ -190,7 +190,7 @@ The [introductory section](https://app.gitbook.com/s/GBSULMB7RDjF3KmSrnc9/introd
 * The threshold of an average warming of more than 2° was symbolically crossed [on a single day in 2023](https://climate.copernicus.eu/global-temperature-exceeds-2degc-above-pre-industrial-average-17-november)
 * Average global warming estimated at +1.4°C in December 2025, [relayed by Météo France](https://meteofrance.com/le-changement-climatique/quel-climat-futur/les-chiffres-cles-du-changement-climatique)
 * The CGDD, [in a 2020 publication](https://www.statistiques.developpement-durable.gouv.fr/sites/default/files/2020-01/datalab-essentiel-202-risques-climatiques-janvier2020.pdf), highlighted that 6 in 10 French people are affected by climate risk
-* [The Paris Agreement | UNFCCC](https://unfccc.int/fr/a-propos-des-ndcs/l-accord-de-paris)
+* [The Paris Agreement | UNFCCC](https://unfccc.int/process-and-meetings/the-paris-agreement)
 * Framework objectives at the scale of the European Union: [Climate action and the Green Deal](https://commission.europa.eu/strategy-and-policy/priorities-2019-2024/european-green-deal/climate-action-and-green-deal_en)
 * Framework objectives at the scale of France: [the SNBC.](https://www.ecologie.gouv.fr/politiques-publiques/strategie-nationale-bas-carbone-snbc)
 * Quote from António Guterres, Secretary-General of the [United Nations, 2021.](https://unric.org/fr/antonio-guterres-le-rapport-dexperts-du-climat-est-une-alerte-rouge-pour-lhumanite/)
@@ -215,7 +215,7 @@ The Kyoto Protocol is an international agreement aimed at reducing greenhouse ga
 * [Hydrofluorocarbons](../glossaire.md#hydrofluorocarbures), HFC
 * [Perfluorocarbons](../glossaire.md#perfluorocarbures), PFC
 
-:link: For more information, you can consult the text, in French, by following [this link](https://unfccc.int/resource/docs/convkp/kpfrench.pdf).
+:link: For more information, you can consult the text, in French, by following [this link](https://unfccc.int/resource/docs/convkp/kpeng.pdf).
 
 </details>
 
@@ -658,7 +658,7 @@ The document sets out the requirements for these two activities as well as the d
 
 For more information, you can consult:
 
-:link: [https://www.iso.org/fr/standard/82544.html](https://www.iso.org/fr/standard/82544.html)
+:link: [https://www.iso.org/standard/82544.html](https://www.iso.org/standard/82544.html)
 
 </details>
 

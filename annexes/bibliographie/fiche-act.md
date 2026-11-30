@@ -173,7 +173,7 @@ After several months of assessment, the organisation receives the following elem
 * A summary of the results obtained.
 * Recommendations to improve its GHG emission reduction strategy and adopt good practices.
 
-A list of consultants and assessors is proposed to support organisations in their ACT "[Step by Step](https://actinitiative.org/fr/find-an-advisor/)" and ACT "[Assessment](https://actinitiative.org/fr/find-an-assessor/)" approaches.
+A list of consultants and assessors is proposed to support organisations in their ACT "[Step by Step](https://actinitiative.org/find-an-advisor/)" and ACT "[Assessment](https://actinitiative.org/find-an-assessor/)" approaches.
 
 {% hint style="danger" %}
 Please note that the result of the initial diagnosis from ACT "Step by Step" does not necessarily reflect the score obtained within the framework of ACT "Assessment". The organisation must undergo an audit specific to ACT "Assessment" to obtain the correct corresponding score.
@@ -181,7 +181,7 @@ Please note that the result of the initial diagnosis from ACT "Step by Step" doe
 
 ## **Can this approach be harmonised with other international reference frameworks?**
 
-ACT® versions have been developed internationally through local programmes, notably in Latin America through the [ACT-DDP](https://actinitiative.org/fr/act-in-latin-america/) (ACT-Deep Decarbonisation Pathway) project and in [Japan](https://actinitiative.org/fr/act-in-japan/), with the aim of supporting the country's neutrality ambition.
+ACT® versions have been developed internationally through local programmes, notably in Latin America through the [ACT-DDP](https://actinitiative.org/act-in-latin-america/) (ACT-Deep Decarbonisation Pathway) project and in [Japan](https://actinitiative.org/act-in-japan/), with the aim of supporting the country's neutrality ambition.
 
 In 2024, France represents ¼ of the organisations having undertaken an ACT® approach.
 

@@ -30,7 +30,7 @@ From 2025, the companies concerned will have to include in their management repo
 
 The CSRD is intended for European companies and will ultimately affect around 50,000 companies, compared to 11,700 currently with the NFRD. This gap can be attributed to the extension of the scope to smaller-sized structures.
 
-The [alignment obligations](https://eur-lex.europa.eu/legal-content/FR/TXT/PDF/?uri=OJ:L_202302775) to the CSRD begin from 2024 and extend through to 2028:
+The [alignment obligations](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ:L_202302775) to the CSRD begin from 2024 and extend through to 2028:
 
 * From the 2024 financial year (publication in 2025): **large companies** (European and non-European) meeting 2 of the following 3 criteria: more than 500 employees, more than €25 million in balance sheet and/or €50 million in turnover **already subject to the NFRD**
 * From the 2025 financial year (publication in 2026): **large companies not subject to the NFRD** meeting 2 of the following 3 criteria: more than 250 employees, €25 million in balance sheet and/or €50 million in turnover.
@@ -167,4 +167,4 @@ _The sheets from the_ [_Overview of carbon accounting methods and tools_](./#lab
 
 [^9]: Haute autorité de l'audit (High Audit Authority)
 
-[^10]: [](https://www.bing.com/work/search?msbd=%257B%2522intent%2522%253A%2522None%2522%252C%2522triggeringMode%2522%253A%2522Explicit%2522%257D\&q=International%20Sustainability%20Standards%20Board)International Sustainability Standards Board
+[^10]: [](https://www.ifrs.org/groups/international-sustainability-standards-board/)International Sustainability Standards Board
