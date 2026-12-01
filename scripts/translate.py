@@ -24,8 +24,7 @@ traduire (ex. methode-bilan-carbone) :
   onglet GLOSSARY_SHEET, sinon DOC, sinon « Glossaire » ; ou glossaire/<DOC>.csv ;
 - liens : liens/<DOC>.csv, sinon liens-en.csv à la racine de REFS_DIR ;
 - images : images/<DOC>.json, sinon images-en.json à la racine de REFS_DIR.
-Si rien n'est trouvé dans REFS_DIR, repli sur les tables historiques de ce repo
-(glossaire.csv, scripts/liens-en.csv, scripts/images-en.json).
+REFS_DIR est obligatoire : aucune table n'est lue dans ce repo.
 
 Table des liens (liens-en.csv dans docs-de-reference-traduction, colonnes fr, en, commentaire, pages) :
 - format Excel français : séparateur « ; », UTF-8 avec BOM (le script lit aussi un CSV
@@ -38,10 +37,9 @@ Table des liens (liens-en.csv dans docs-de-reference-traduction, colonnes fr, en
   figurent pas : GitBook les gère déjà dans chaque langue ;
 - `python scripts/translate.py --inventaire-liens` ajoute les nouveaux liens FR à la table
   (colonne en = fr) et met à jour la colonne pages, sans toucher aux équivalents saisis.
-  La table écrite est liens/<DOC>.csv ou liens-en.csv dans REFS_DIR quand REFS_DIR est
-  renseigné, sinon scripts/liens-en.csv. Quand une des tables change dans
-  docs-de-reference-traduction, elle est réappliquée à toutes les pages EN (REAPPLY=1,
-  ou relance manuelle du workflow).
+  La table écrite est liens/<DOC>.csv ou liens-en.csv dans REFS_DIR. Quand une des tables
+  change dans docs-de-reference-traduction, elle est réappliquée à toutes les pages EN
+  (REAPPLY=1, ou relance manuelle du workflow).
 
 Variables d'environnement :
 - FILES             chemins des pages FR à traiter (séparés par des espaces)
@@ -50,7 +48,7 @@ Variables d'environnement :
 - ANTHROPIC_API_KEY clé API (inutile en DRY_RUN)
 - DRY_RUN=1         n'appelle pas l'API : les traductions sont remplacées par « [EN] <texte FR> »
 - FR_DIR / EN_DIR   dossiers des deux branches (défaut : fr / en)
-- REFS_DIR          dossier du checkout de docs-de-reference-traduction (défaut : « . » = repli local)
+- REFS_DIR          dossier du checkout de docs-de-reference-traduction (obligatoire ; défaut : references)
 - DOC               slug du document à traduire (défaut : nom du dossier courant)
 - REFS_BASE_REF     commit de référence des tables dans REFS_DIR (défaut : HEAD~1)
 - GLOSSARY_SHEET    onglet du classeur glossaire (défaut : DOC, puis « Glossaire »)
@@ -76,13 +74,13 @@ BASE_REF = os.environ.get("BASE_REF") or "HEAD~1"
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 REAPPLY = os.environ.get("REAPPLY") == "1"
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
-# Tables de référence centralisées dans le repo public docs-de-reference-traduction (REFS_DIR) :
+# Tables de référence centralisées dans le repo public docs-de-reference-traduction (REFS_DIR,
+# obligatoire : aucune table n'est lue dans ce repo) :
 # - glossaire : classeur Glossaire*.xlsx à la racine (onglet par document, repli "Glossaire"),
 #   ou glossaire/<DOC>.csv ; colonnes FR/EN ("Title"/"Translated title" ou fr/en)
 # - liens : liens/<DOC>.csv, sinon liens-en.csv à la racine (format Excel FR)
 # - images : images/<DOC>.json, sinon images-en.json à la racine
-# Repli sur les tables historiques de ce repo si rien n'est trouvé (rétrocompatibilité).
-REFS_DIR = pathlib.Path(os.environ.get("REFS_DIR", "."))
+REFS_DIR = pathlib.Path(os.environ.get("REFS_DIR", "references"))
 DOC = os.environ.get("DOC") or pathlib.Path.cwd().name  # ex. methode-bilan-carbone
 REFS_BASE_REF = os.environ.get("REFS_BASE_REF") or "HEAD~1"  # référence des tables dans REFS_DIR
 GLOSSARY_SHEET = os.environ.get("GLOSSARY_SHEET")  # onglet du classeur (défaut : DOC, puis "Glossaire")
@@ -92,33 +90,38 @@ def first_existing(*paths):
     for p in paths:
         if p.exists():
             return p
-    return paths[-1]
+    return None
+
+
+def require(path, what):
+    if path is None or not path.exists():
+        raise RuntimeError(
+            f"{what} introuvable dans REFS_DIR={REFS_DIR} : cloner "
+            "https://github.com/ABC-TransitionBasCarbone/docs-de-reference-traduction.git "
+            "et lancer avec REFS_DIR=<chemin du clone>"
+        )
+    return path
 
 
 def find_glossary():
-    if str(REFS_DIR) != ".":
-        central_csv = REFS_DIR / "glossaire" / f"{DOC}.csv"
-        if central_csv.exists():
-            return central_csv
-        xlsx = sorted(REFS_DIR.glob("Glossaire*.xlsx"))  # nom horodaté : le dernier = le plus récent
-        if xlsx:
-            return xlsx[-1]
-    return SCRIPT_DIR.parent / "glossaire.csv"
+    central_csv = REFS_DIR / "glossaire" / f"{DOC}.csv"
+    if central_csv.exists():
+        return central_csv
+    xlsx = sorted(REFS_DIR.glob("Glossaire*.xlsx"))  # nom horodaté : le dernier = le plus récent
+    return xlsx[-1] if xlsx else None
 
 
-GLOSSARY_FILE = find_glossary()
-IMAGES_FILE = first_existing(REFS_DIR / "images" / f"{DOC}.json", REFS_DIR / "images-en.json",
-                            SCRIPT_DIR / "images-en.json")
-LINKS_FILE_PATH = first_existing(REFS_DIR / "liens" / f"{DOC}.csv", REFS_DIR / "liens-en.csv",
-                                 SCRIPT_DIR / "liens-en.csv")
+GLOSSARY_FILE = require(find_glossary(), "glossaire (Glossaire*.xlsx ou glossaire/<DOC>.csv)")
+IMAGES_FILE = require(first_existing(REFS_DIR / "images" / f"{DOC}.json", REFS_DIR / "images-en.json"),
+                      "table images (images-en.json)")
+LINKS_FILE_PATH = require(first_existing(REFS_DIR / "liens" / f"{DOC}.csv", REFS_DIR / "liens-en.csv"),
+                         "table liens (liens-en.csv)")
 # Pour comparer l'ancienne table de liens lors d'une réapplication : le dépôt git qui
 # contient la table et son chemin relatif dans ce dépôt.
 if (REFS_DIR / "liens" / f"{DOC}.csv").exists():
     LINKS_REPO_DIR, LINKS_REL = REFS_DIR, f"liens/{DOC}.csv"
-elif (REFS_DIR / "liens-en.csv").exists():
-    LINKS_REPO_DIR, LINKS_REL = REFS_DIR, "liens-en.csv"
 else:
-    LINKS_REPO_DIR, LINKS_REL = FR_DIR, "scripts/liens-en.csv"
+    LINKS_REPO_DIR, LINKS_REL = REFS_DIR, "liens-en.csv"
 LINKS_FILE = LINKS_REL  # chemin relatif, utilisé dans les messages
 
 # Documents de travail internes, hors GitBook : jamais traduits ni modifiés.
@@ -148,7 +151,7 @@ Règles impératives :
 
 
 def glossary_pairs_csv(path):
-    """CSV : colonnes en,fr (glossaire.csv historique)."""
+    """CSV : colonnes en,fr (glossaire/<DOC>.csv)."""
     pairs = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
@@ -189,7 +192,7 @@ def glossary_pairs_xlsx(path, sheet):
 
 
 def load_glossary():
-    """Glossaire officiel FR → EN (classeur Glossaire*.xlsx du repo central, ou glossaire.csv)."""
+    """Glossaire officiel FR → EN (Glossaire*.xlsx ou glossaire/<DOC>.csv du repo central)."""
     path = GLOSSARY_FILE
     if not path.exists():
         return ""
@@ -685,8 +688,8 @@ def reapply_tables():
 
 
 def link_inventory():
-    """Met à jour la table des liens (liens-en.csv dans docs-de-reference-traduction,
-    repli scripts/liens-en.csv) à partir des pages FR du dépôt : ajoute les
+    """Met à jour la table des liens (liens-en.csv dans docs-de-reference-traduction)
+    à partir des pages FR du dépôt : ajoute les
     nouveaux liens externes (colonne en = fr), recalcule la colonne pages, conserve
     les équivalents et commentaires saisis. Une ligne qui n'est plus utilisée est
     supprimée, sauf si elle a un équivalent EN ou un commentaire."""
@@ -710,17 +713,12 @@ def link_inventory():
         if used or row["en"] not in ("", url) or row["commentaire"]:
             result.append(row)
     result.sort(key=lambda r: (r["pages"].split(PAGES_SEP)[0] if r["pages"] else "~", r["fr"]))
-    # Écriture dans le repo central quand REFS_DIR est renseigné, sinon repli local
-    # Écriture dans le repo central quand REFS_DIR est renseigné (liens/<DOC>.csv s'il
-    # existe déjà, sinon liens-en.csv à la racine), sinon repli local
-    if str(REFS_DIR) != ".":
-        target = (
-            REFS_DIR / "liens" / f"{DOC}.csv"
-            if (REFS_DIR / "liens" / f"{DOC}.csv").exists()
-            else REFS_DIR / "liens-en.csv"
-        )
-    else:
-        target = SCRIPT_DIR / "liens-en.csv"
+    # Écriture dans le repo central : liens/<DOC>.csv s'il existe déjà, sinon liens-en.csv
+    target = (
+        REFS_DIR / "liens" / f"{DOC}.csv"
+        if (REFS_DIR / "liens" / f"{DOC}.csv").exists()
+        else REFS_DIR / "liens-en.csv"
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8-sig", newline="") as f:
         fieldnames = LINK_COLUMNS[:2] + [STATUS_COLUMN] + LINK_COLUMNS[2:]

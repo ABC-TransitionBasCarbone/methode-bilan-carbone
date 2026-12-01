@@ -54,7 +54,7 @@ Le système utilise GitHub Actions + l'API Claude (Anthropic) pour traduire auto
 
 1. Dans le repo, créer le dossier `.github/workflows/` s'il n'existe pas
 2. Copier le fichier `translate-to-english.yml` depuis le repo `methode-bilan-carbone`
-3. Copier aussi le fichier `scripts/translate.py` dans un dossier `scripts/` à la racine du repo
+3. Copier aussi le fichier `scripts/translate.py` dans un dossier `scripts/` à la racine du repo (**ne pas y copier de tables** : glossaire, liens et images vivent uniquement dans docs-de-reference-traduction)
 4. Dans le workflow, remplacer `DOC: methode-bilan-carbone` par le slug du nouveau document (généralement le nom du repo, ex. `cout-de-l-inaction`)
 5. Dans le repo central **docs-de-reference-traduction**, s'assurer que le document a ses références : un onglet `<slug>` (ou « Glossaire ») dans le classeur `Glossaire*.xlsx`, et `liens-en.csv` / `images-en.json` (ou `liens/<slug>.csv` / `images/<slug>.json` s'il y a plusieurs documents) ; ajouter le nom du repo à la liste `REPOS` du workflow `dispatch-reapply.yml`
 

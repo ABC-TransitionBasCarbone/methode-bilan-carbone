@@ -5,8 +5,6 @@ on:
     branches: [main]
     paths:
       - "**/*.md"
-      - "scripts/images-en.json"
-      - "scripts/liens-en.csv"
   # Envoyé par docs-de-reference-traduction quand une table (glossaire/liens/images) y change :
   # réapplique les tables à toutes les pages EN sans rien retraduire.
   repository_dispatch:
@@ -79,10 +77,10 @@ jobs:
             # Tous les commits du push, pas seulement le dernier ; fichiers supprimés exclus
             FILES=$(git diff --name-only --diff-filter=d "$BASE" HEAD -- '*.md' | tr '\n' ' ')
           fi
-          # Table d'images ou de liens modifiée → réappliquée à toutes les pages EN
-          # (en local dans ce repo, ou via repository_dispatch depuis docs-de-reference-traduction)
+          # Tables modifiées dans docs-de-reference-traduction → réappliquées à toutes les
+          # pages EN (via repository_dispatch, ou relance manuelle avec « réappliquer »)
           REAPPLY=0
-          if [ "${{ github.event_name }}" = "repository_dispatch" ] || [ "$INPUT_REAPPLY" = "true" ] || [ -n "$(git diff --name-only "$BASE" HEAD -- scripts/images-en.json scripts/liens-en.csv)" ]; then
+          if [ "${{ github.event_name }}" = "repository_dispatch" ] || [ "$INPUT_REAPPLY" = "true" ]; then
             REAPPLY=1
           fi
           # repository_dispatch : rien à traduire, seulement réappliquer les tables

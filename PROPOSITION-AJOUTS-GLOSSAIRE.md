@@ -1,6 +1,6 @@
 # Proposition d'ajouts au glossaire
 
-Ce document recense des termes identifiés lors de la traduction FR → EN qui ne figurent pas encore dans le glossaire officiel (`glossaire.csv`). Ils sont soumis à validation de l'équipe technique avant intégration.
+Ce document recense des termes identifiés lors de la traduction FR → EN qui ne figurent pas encore dans le glossaire officiel (classeur `Glossaire*.xlsx` du repo `docs-de-reference-traduction`). Ils sont soumis à validation de l'équipe technique avant intégration.
 
 > **Note de mise à jour (2026-06-24)** : Après vérification contre `glossaire.csv` (version complète reçue le 02.02), deux termes initialement proposés ont été retirés car déjà présents dans le glossaire officiel :
 > - **Base Empreinte®** → déjà dans le CSV : `Base Empreinte®,Base Empreinte®`
