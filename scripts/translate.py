@@ -9,14 +9,25 @@ Le paragraphe EN correspondant à un paragraphe FR est retrouvé par sa position
 page EN doit donc avoir le même nombre de paragraphes que la page FR. Si ce n'est pas le
 cas, la page n'est pas modifiée et un avertissement est affiché dans GitHub Actions.
 
-Les traductions suivent le glossaire officiel (glossaire.csv), inclus dans les consignes.
+Les traductions suivent le glossaire officiel (classeur Glossaire*.xlsx du repo central,
+inclus dans les consignes ; nécessite openpyxl).
 
 Post-traitement appliqué à chaque page EN écrite :
-- les images FR sont remplacées par leur version EN (table scripts/images-en.json) ;
-- les liens externes FR sont remplacés par leur équivalent EN (table scripts/liens-en.csv) ;
+- les images FR sont remplacées par leur version EN (table images-en.json) ;
+- les liens externes FR sont remplacés par leur équivalent EN (table liens-en.csv) ;
 - les lignes « 🌐 English version of this image » sont supprimées.
 
-Table des liens (scripts/liens-en.csv, colonnes fr, en, commentaire, pages) :
+Les tables de référence (glossaire, liens, images) sont centralisées dans le repo
+public docs-de-reference-traduction, lu via REFS_DIR, avec DOC = slug du document à
+traduire (ex. methode-bilan-carbone) :
+- glossaire : classeur Glossaire*.xlsx à la racine de REFS_DIR (dernier nom horodaté),
+  onglet GLOSSARY_SHEET, sinon DOC, sinon « Glossaire » ; ou glossaire/<DOC>.csv ;
+- liens : liens/<DOC>.csv, sinon liens-en.csv à la racine de REFS_DIR ;
+- images : images/<DOC>.json, sinon images-en.json à la racine de REFS_DIR.
+Si rien n'est trouvé dans REFS_DIR, repli sur les tables historiques de ce repo
+(glossaire.csv, scripts/liens-en.csv, scripts/images-en.json).
+
+Table des liens (liens-en.csv dans docs-de-reference-traduction, colonnes fr, en, commentaire, pages) :
 - format Excel français : séparateur « ; », UTF-8 avec BOM (le script lit aussi un CSV
   à virgules et un CSV réenregistré par Excel en Windows-1252) ;
 - colonne « identique ? » : formule Excel =SI(A=B;…) écrite par --inventaire-liens, ignorée
@@ -27,7 +38,10 @@ Table des liens (scripts/liens-en.csv, colonnes fr, en, commentaire, pages) :
   figurent pas : GitBook les gère déjà dans chaque langue ;
 - `python scripts/translate.py --inventaire-liens` ajoute les nouveaux liens FR à la table
   (colonne en = fr) et met à jour la colonne pages, sans toucher aux équivalents saisis.
-Quand une des deux tables change sur main, elle est réappliquée à toutes les pages EN.
+  La table écrite est liens/<DOC>.csv ou liens-en.csv dans REFS_DIR quand REFS_DIR est
+  renseigné, sinon scripts/liens-en.csv. Quand une des tables change dans
+  docs-de-reference-traduction, elle est réappliquée à toutes les pages EN (REAPPLY=1,
+  ou relance manuelle du workflow).
 
 Variables d'environnement :
 - FILES             chemins des pages FR à traiter (séparés par des espaces)
@@ -36,6 +50,10 @@ Variables d'environnement :
 - ANTHROPIC_API_KEY clé API (inutile en DRY_RUN)
 - DRY_RUN=1         n'appelle pas l'API : les traductions sont remplacées par « [EN] <texte FR> »
 - FR_DIR / EN_DIR   dossiers des deux branches (défaut : fr / en)
+- REFS_DIR          dossier du checkout de docs-de-reference-traduction (défaut : « . » = repli local)
+- DOC               slug du document à traduire (défaut : nom du dossier courant)
+- REFS_BASE_REF     commit de référence des tables dans REFS_DIR (défaut : HEAD~1)
+- GLOSSARY_SHEET    onglet du classeur glossaire (défaut : DOC, puis « Glossaire »)
 """
 
 import csv
@@ -58,7 +76,50 @@ BASE_REF = os.environ.get("BASE_REF") or "HEAD~1"
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 REAPPLY = os.environ.get("REAPPLY") == "1"
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
-LINKS_FILE = "scripts/liens-en.csv"
+# Tables de référence centralisées dans le repo public docs-de-reference-traduction (REFS_DIR) :
+# - glossaire : classeur Glossaire*.xlsx à la racine (onglet par document, repli "Glossaire"),
+#   ou glossaire/<DOC>.csv ; colonnes FR/EN ("Title"/"Translated title" ou fr/en)
+# - liens : liens/<DOC>.csv, sinon liens-en.csv à la racine (format Excel FR)
+# - images : images/<DOC>.json, sinon images-en.json à la racine
+# Repli sur les tables historiques de ce repo si rien n'est trouvé (rétrocompatibilité).
+REFS_DIR = pathlib.Path(os.environ.get("REFS_DIR", "."))
+DOC = os.environ.get("DOC") or pathlib.Path.cwd().name  # ex. methode-bilan-carbone
+REFS_BASE_REF = os.environ.get("REFS_BASE_REF") or "HEAD~1"  # référence des tables dans REFS_DIR
+GLOSSARY_SHEET = os.environ.get("GLOSSARY_SHEET")  # onglet du classeur (défaut : DOC, puis "Glossaire")
+
+
+def first_existing(*paths):
+    for p in paths:
+        if p.exists():
+            return p
+    return paths[-1]
+
+
+def find_glossary():
+    if str(REFS_DIR) != ".":
+        central_csv = REFS_DIR / "glossaire" / f"{DOC}.csv"
+        if central_csv.exists():
+            return central_csv
+        xlsx = sorted(REFS_DIR.glob("Glossaire*.xlsx"))  # nom horodaté : le dernier = le plus récent
+        if xlsx:
+            return xlsx[-1]
+    return SCRIPT_DIR.parent / "glossaire.csv"
+
+
+GLOSSARY_FILE = find_glossary()
+IMAGES_FILE = first_existing(REFS_DIR / "images" / f"{DOC}.json", REFS_DIR / "images-en.json",
+                            SCRIPT_DIR / "images-en.json")
+LINKS_FILE_PATH = first_existing(REFS_DIR / "liens" / f"{DOC}.csv", REFS_DIR / "liens-en.csv",
+                                 SCRIPT_DIR / "liens-en.csv")
+# Pour comparer l'ancienne table de liens lors d'une réapplication : le dépôt git qui
+# contient la table et son chemin relatif dans ce dépôt.
+if (REFS_DIR / "liens" / f"{DOC}.csv").exists():
+    LINKS_REPO_DIR, LINKS_REL = REFS_DIR, f"liens/{DOC}.csv"
+elif (REFS_DIR / "liens-en.csv").exists():
+    LINKS_REPO_DIR, LINKS_REL = REFS_DIR, "liens-en.csv"
+else:
+    LINKS_REPO_DIR, LINKS_REL = FR_DIR, "scripts/liens-en.csv"
+LINKS_FILE = LINKS_REL  # chemin relatif, utilisé dans les messages
 
 # Documents de travail internes, hors GitBook : jamais traduits ni modifiés.
 INTERNAL_DOCS = {
@@ -86,24 +147,64 @@ Règles impératives :
 - Réponds uniquement avec le contenu traduit, sans commentaire ni balise supplémentaire."""
 
 
-def load_glossary():
-    """Glossaire officiel FR → EN (glossaire.csv à la racine du repo, colonnes en,fr,…)."""
-    path = SCRIPT_DIR.parent / "glossaire.csv"
-    if not path.exists():
-        return ""
-    rows = []
+def glossary_pairs_csv(path):
+    """CSV : colonnes en,fr (glossaire.csv historique)."""
+    pairs = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
             fr, en = (row.get("fr") or "").strip(), (row.get("en") or "").strip()
             if fr and en:
-                rows.append(f"- {fr} → {en}")
-    if not rows:
+                pairs.append((fr, en))
+    return pairs
+
+
+def glossary_pairs_xlsx(path, sheet):
+    """Classeur Glossaire*.xlsx du repo central : onglet GLOSSARY_SHEET, sinon DOC, sinon
+    "Glossaire" ; colonnes FR/EN repérées par leur en-tête ("Title"/"Translated title",
+    ou fr/en). Nécessite openpyxl (installé par le workflow)."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    names = wb.sheetnames
+    for candidate in (sheet, DOC, "Glossaire"):
+        if candidate and candidate in names:
+            ws = wb[candidate]
+            break
+    else:
+        ws = wb[names[0]]
+    it = ws.iter_rows(values_only=True)
+    header = [str(c).strip().lower() if c else "" for c in (next(it, None) or ())]
+    cols = {name: i for i, name in enumerate(header) if name}
+    fr_i = next((cols[k] for k in ("fr", "title", "français", "french") if k in cols), None)
+    en_i = next((cols[k] for k in ("en", "translated title", "english", "traduction en") if k in cols), None)
+    if fr_i is None or en_i is None:
+        raise RuntimeError(f"colonnes FR/EN introuvables dans {path.name} (onglet {ws.title}) : {header[:8]}")
+    pairs = []
+    for r in it:
+        fr = str(r[fr_i]).strip() if r[fr_i] else ""
+        en = str(r[en_i]).strip() if r[en_i] else ""
+        if fr and en:
+            pairs.append((fr, en))
+    return pairs
+
+
+def load_glossary():
+    """Glossaire officiel FR → EN (classeur Glossaire*.xlsx du repo central, ou glossaire.csv)."""
+    path = GLOSSARY_FILE
+    if not path.exists():
+        return ""
+    pairs = (
+        glossary_pairs_xlsx(path, GLOSSARY_SHEET)
+        if path.suffix == ".xlsx"
+        else glossary_pairs_csv(path)
+    )
+    if not pairs:
         return ""
     return (
         "\n\nGlossaire officiel de la méthode (FR → EN). Quand un de ces termes apparaît, "
         "utilise obligatoirement la traduction indiquée, en adaptant seulement le nombre, "
         "la casse ou l'article à la phrase. Pour les termes absents du glossaire, reste "
-        "cohérent avec ces choix.\n" + "\n".join(rows)
+        "cohérent avec ces choix.\n" + "\n".join(f"- {fr} → {en}" for fr, en in pairs)
     )
 
 
@@ -185,7 +286,7 @@ def nfc(name):
 
 
 def load_image_map():
-    path = SCRIPT_DIR / "images-en.json"
+    path = IMAGES_FILE
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -292,7 +393,7 @@ class LinkMap:
 
 
 def load_link_rows():
-    path = SCRIPT_DIR / "liens-en.csv"
+    path = LINKS_FILE_PATH
     if not path.exists():
         return []
     data = path.read_bytes()
@@ -312,7 +413,7 @@ def reapply_link_map():
     correspondances FR → EN, un équivalent EN modifié dans la table (ancien EN → nouvel
     EN) est aussi remplacé dans les pages où l'ancien avait déjà été appliqué."""
     link_map = LinkMap((r["fr"], r["en"]) for r in LINK_ROWS)
-    old_text = git_show(BASE_REF, LINKS_FILE)
+    old_text = git_show(REFS_BASE_REF, LINKS_REL, cwd=LINKS_REPO_DIR)
     if old_text:
         new_en = {r["fr"]: r["en"] or r["fr"] for r in LINK_ROWS}
         for row in read_link_rows(old_text):
@@ -437,10 +538,10 @@ def translate_frontmatter(fm):
 
 # ---------------------------------------------------------------- traitement d'une page
 
-def git_show(ref, rel_path):
+def git_show(ref, rel_path, cwd=FR_DIR):
     result = subprocess.run(
         ["git", "show", f"{ref}:{rel_path}"],
-        capture_output=True, text=True, encoding="utf-8", cwd=FR_DIR,
+        capture_output=True, text=True, encoding="utf-8", cwd=cwd,
     )
     return result.stdout if result.returncode == 0 else None
 
@@ -570,7 +671,7 @@ def process(rel_path):
 
 def reapply_tables():
     """Réapplique les tables images/liens à toutes les pages EN existantes (après une
-    modification de scripts/images-en.json ou scripts/liens-en.csv)."""
+    modification de images-en.json / liens-en.csv dans docs-de-reference-traduction)."""
     link_map = reapply_link_map()
     for en_path in sorted(EN_DIR.rglob("*.md")):
         rel_path = en_path.relative_to(EN_DIR).as_posix()
@@ -584,7 +685,8 @@ def reapply_tables():
 
 
 def link_inventory():
-    """Met à jour scripts/liens-en.csv à partir des pages FR du dépôt : ajoute les
+    """Met à jour la table des liens (liens-en.csv dans docs-de-reference-traduction,
+    repli scripts/liens-en.csv) à partir des pages FR du dépôt : ajoute les
     nouveaux liens externes (colonne en = fr), recalcule la colonne pages, conserve
     les équivalents et commentaires saisis. Une ligne qui n'est plus utilisée est
     supprimée, sauf si elle a un équivalent EN ou un commentaire."""
@@ -608,7 +710,19 @@ def link_inventory():
         if used or row["en"] not in ("", url) or row["commentaire"]:
             result.append(row)
     result.sort(key=lambda r: (r["pages"].split(PAGES_SEP)[0] if r["pages"] else "~", r["fr"]))
-    with (SCRIPT_DIR / "liens-en.csv").open("w", encoding="utf-8-sig", newline="") as f:
+    # Écriture dans le repo central quand REFS_DIR est renseigné, sinon repli local
+    # Écriture dans le repo central quand REFS_DIR est renseigné (liens/<DOC>.csv s'il
+    # existe déjà, sinon liens-en.csv à la racine), sinon repli local
+    if str(REFS_DIR) != ".":
+        target = (
+            REFS_DIR / "liens" / f"{DOC}.csv"
+            if (REFS_DIR / "liens" / f"{DOC}.csv").exists()
+            else REFS_DIR / "liens-en.csv"
+        )
+    else:
+        target = SCRIPT_DIR / "liens-en.csv"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8-sig", newline="") as f:
         fieldnames = LINK_COLUMNS[:2] + [STATUS_COLUMN] + LINK_COLUMNS[2:]
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=LINKS_DELIMITER,
                                 lineterminator="\n")
@@ -616,7 +730,7 @@ def link_inventory():
         for n, row in enumerate(result, start=2):  # ligne 1 = en-têtes
             writer.writerow({**row, STATUS_COLUMN: STATUS_FORMULA.format(n=n)})
     added = len(set(pages) - {r["fr"] for r in LINK_ROWS})
-    print(f"{LINKS_FILE} : {len(result)} lignes ({added} nouveaux liens)")
+    print(f"{target} : {len(result)} lignes ({added} nouveaux liens)")
 
 
 def main():

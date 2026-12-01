@@ -7,6 +7,10 @@ on:
       - "**/*.md"
       - "scripts/images-en.json"
       - "scripts/liens-en.csv"
+  # Envoyé par docs-de-reference-traduction quand une table (glossaire/liens/images) y change :
+  # réapplique les tables à toutes les pages EN sans rien retraduire.
+  repository_dispatch:
+    types: [reapply-references]
   workflow_dispatch:
     inputs:
       files:
@@ -18,7 +22,7 @@ on:
         required: false
         default: ""
       reappliquer:
-        description: "Réappliquer les tables images/liens (scripts/images-en.json, scripts/liens-en.csv) à toutes les pages EN"
+        description: "Réappliquer les tables glossaire/liens/images (depuis docs-de-reference-traduction) à toutes les pages EN"
         type: boolean
         default: false
 
@@ -46,6 +50,15 @@ jobs:
           ref: translated-en
           path: en
 
+      # Références de traduction centralisées (repo public : github.token suffit).
+      # fetch-depth: 0 pour pouvoir comparer l'ancienne table de liens (REFS_BASE_REF).
+      - name: Checkout références de traduction (docs-de-reference-traduction)
+        uses: actions/checkout@v5
+        with:
+          repository: ABC-TransitionBasCarbone/docs-de-reference-traduction
+          path: references
+          fetch-depth: 0
+
       - name: Détecter les fichiers modifiés
         id: diff
         working-directory: fr
@@ -67,9 +80,14 @@ jobs:
             FILES=$(git diff --name-only --diff-filter=d "$BASE" HEAD -- '*.md' | tr '\n' ' ')
           fi
           # Table d'images ou de liens modifiée → réappliquée à toutes les pages EN
+          # (en local dans ce repo, ou via repository_dispatch depuis docs-de-reference-traduction)
           REAPPLY=0
-          if [ "$INPUT_REAPPLY" = "true" ] || [ -n "$(git diff --name-only "$BASE" HEAD -- scripts/images-en.json scripts/liens-en.csv)" ]; then
+          if [ "${{ github.event_name }}" = "repository_dispatch" ] || [ "$INPUT_REAPPLY" = "true" ] || [ -n "$(git diff --name-only "$BASE" HEAD -- scripts/images-en.json scripts/liens-en.csv)" ]; then
             REAPPLY=1
+          fi
+          # repository_dispatch : rien à traduire, seulement réappliquer les tables
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            FILES=""
           fi
           echo "Base : $BASE"
           echo "Fichiers : $FILES"
@@ -85,8 +103,10 @@ jobs:
           FILES: ${{ steps.diff.outputs.files }}
           BASE_REF: ${{ steps.diff.outputs.base }}
           REAPPLY: ${{ steps.diff.outputs.reapply }}
+          REFS_DIR: references
+          DOC: methode-bilan-carbone
         run: |
-          pip install anthropic --quiet
+          pip install anthropic openpyxl --quiet
           python3 fr/scripts/translate.py
 
       # Exécuté même si une page a échoué : les pages traduites avec succès sont publiées.
