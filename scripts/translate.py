@@ -32,7 +32,7 @@ Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, 
 - format markdown (tableau) ou CSV : séparateur « ; », UTF-8 avec BOM (le script lit aussi
   un CSV à virgules et un CSV réenregistré par Excel en Windows-1252) ;
 - colonne Statut (« commentaire » en CSV) : FR (colonne EN encore en français, défaut),
-  EN - Validé, EN - Proposition à valider ;
+  EN - Validé, EN - À valider ;
 - colonne « identique ? » (CSV uniquement) : formule Excel =SI(A=B;…) écrite par
   --inventaire-liens, ignorée à la lecture ;
 - une ligne par lien externe des pages FR ; colonne en = fr tant qu'il n'y a pas d'équivalent ;
@@ -298,13 +298,14 @@ def nfc(name):
 # ---------------------------------------------------------------- tableaux markdown
 
 def md_split(line):
-    """Cellules d'une ligne de tableau markdown (les « \\| » échappés sont gérés)."""
+    """Cellules d'une ligne de tableau markdown (les « \\| » échappés sont gérés, les
+    « <wbr> »/« &#8203; » de césure des longues URL sont retirés)."""
     cells = re.split(r"(?<!\\)\|", line.strip())
     if cells and cells[0] == "":
         cells = cells[1:]
     if cells and cells[-1] == "":
         cells = cells[:-1]
-    return [c.strip().replace("\\|", "|") for c in cells]
+    return [re.sub(r"<wbr>|&#8203;", "", c.strip().replace("\\|", "|")) for c in cells]
 
 
 def md_table_rows(text):
@@ -322,6 +323,15 @@ def md_table_rows(text):
 
 def md_escape(s):
     return s.replace("|", "\\|")
+
+
+def md_escape_url(s):
+    """Échappe une cellule URL et y insère des <wbr> après « / », « ? » et « & » pour que
+    GitHub puisse couper la ligne à ces endroits dans le rendu tableau (les <wbr> sont
+    retirés à la lecture : l'URL reste exacte)."""
+    if "://" not in s:
+        return md_escape(s)
+    return md_escape(re.sub(r"(?<=/)(?!/)|(?<=[?&])", "<wbr>", s))
 
 
 def load_image_map():
@@ -792,12 +802,16 @@ def link_inventory():
             f"# Liens externes FR → EN — {DOC}",
             "",
             "Édition : directement sur GitHub (tableau markdown). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
-            "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - Proposition à valider`.",
+            "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - À valider`.",
             "",
             "| fr | en | Statut | pages |",
             "|---|---|---|---|",
         ]
-        lines += ["| " + " | ".join(md_escape(r[c]) for c in LINK_COLUMNS) + " |" for r in result]
+        lines += [
+            "| " + " | ".join(md_escape_url(r[c]) if c in ("fr", "en") else md_escape(r[c])
+                              for c in LINK_COLUMNS) + " |"
+            for r in result
+        ]
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     else:
         with target.open("w", encoding="utf-8-sig", newline="") as f:
