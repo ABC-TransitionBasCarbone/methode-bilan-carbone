@@ -28,9 +28,11 @@ traduire (ex. methode-bilan-carbone) :
   images-en.md / images-en.json à la racine de REFS_DIR.
 REFS_DIR est obligatoire : aucune table n'est lue dans ce repo.
 
-Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, en, commentaire, pages) :
+Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, en, Statut, pages) :
 - format markdown (tableau) ou CSV : séparateur « ; », UTF-8 avec BOM (le script lit aussi
   un CSV à virgules et un CSV réenregistré par Excel en Windows-1252) ;
+- colonne Statut (« commentaire » en CSV) : FR (colonne EN encore en français, défaut),
+  EN - Validé, EN - Proposition à valider ;
 - colonne « identique ? » (CSV uniquement) : formule Excel =SI(A=B;…) écrite par
   --inventaire-liens, ignorée à la lecture ;
 - une ligne par lien externe des pages FR ; colonne en = fr tant qu'il n'y a pas d'équivalent ;
@@ -389,11 +391,12 @@ def external_urls(text):
 
 
 def read_link_rows_md(text):
-    """Tableau markdown : en-têtes fr/en/commentaire/pages (colonnes inconnues ignorées)."""
+    """Tableau markdown : en-têtes fr/en/Statut/pages (« statut » = alias interne de
+    « commentaire ») ; colonnes inconnues ignorées."""
     rows = md_table_rows(text)
     if not rows:
         return []
-    header = [h.lower() for h in rows[0]]
+    header = [{"statut": "commentaire"}.get(h.lower(), h.lower()) for h in rows[0]]
     idx = {c: header.index(c) for c in LINK_COLUMNS if c in header}
     result = []
     for r in rows[1:]:
@@ -766,12 +769,14 @@ def link_inventory():
             if url in rows or not link_map.covers(url):  # couvert par un préfixe : pas de ligne
                 pages.setdefault(url, set()).add(rel_path)
     for url in pages:
-        rows.setdefault(url, {"fr": url, "en": url, "commentaire": "", "pages": ""})
+        rows.setdefault(url, {"fr": url, "en": url, "commentaire": "FR", "pages": ""})
     result = []
     for url, row in rows.items():
         row["pages"] = PAGES_SEP.join(sorted(pages.get(url, ())))
         used = row["pages"] or url.endswith("*")
-        if used or row["en"] not in ("", url) or row["commentaire"]:
+        # « FR » est le statut par défaut : une ligne non utilisée n'est conservée que
+        # si elle a un équivalent EN ou un statut explicite (EN - Validé / Proposition…)
+        if used or row["en"] not in ("", url) or (row["commentaire"] and row["commentaire"] != "FR"):
             result.append(row)
     result.sort(key=lambda r: (r["pages"].split(PAGES_SEP)[0] if r["pages"] else "~", r["fr"]))
     # Écriture dans le repo central, dans le format du fichier existant (markdown
@@ -787,8 +792,9 @@ def link_inventory():
             f"# Liens externes FR → EN — {DOC}",
             "",
             "Édition : directement sur GitHub (tableau markdown). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
+            "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - Proposition à valider`.",
             "",
-            "| fr | en | commentaire | pages |",
+            "| fr | en | Statut | pages |",
             "|---|---|---|---|",
         ]
         lines += ["| " + " | ".join(md_escape(r[c]) for c in LINK_COLUMNS) + " |" for r in result]
