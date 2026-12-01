@@ -31,6 +31,9 @@ REFS_DIR est obligatoire : aucune table n'est lue dans ce repo.
 Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, en, Statut, pages) :
 - format markdown (tableau) ou CSV : séparateur « ; », UTF-8 avec BOM (le script lit aussi
   un CSV à virgules et un CSV réenregistré par Excel en Windows-1252) ;
+- en markdown, les cellules fr/en sont « **titre évocateur**<br>URL » (colonne en :
+  « **Version anglaise**<br>URL ») — l'URL extraite sert au matching, le titre est
+  conservé à la réécriture ;
 - colonne Statut (« commentaire » en CSV) : FR (colonne EN encore en français, défaut),
   EN - Validé, EN - À valider ;
 - colonne « identique ? » (CSV uniquement) : formule Excel =SI(A=B;…) écrite par
@@ -334,6 +337,16 @@ def md_escape_url(s):
     return md_escape(re.sub(r"(?<=/)(?!/)|(?<=[?&])", "<wbr>", s))
 
 
+def md_cell(url, cell):
+    """Cellule fr/en du tableau liens : « **titre**<br>URL ». Cellule d'origine si elle est
+    conservée (_cell_fr/_cell_en), sinon titre par défaut = domaine de l'URL."""
+    if cell:
+        return cell
+    domain = urllib.parse.urlparse(url).netloc if url else ""
+    label = f"**{md_escape(domain)}**<br>" if domain else ""
+    return label + md_escape_url(url)
+
+
 def load_image_map():
     """Correspondance image FR → image EN : tableau markdown (images/<DOC>.md) ou JSON."""
     path = IMAGES_FILE
@@ -400,9 +413,17 @@ def external_urls(text):
     return [u for u in urls if not GUIDE_URL_RE.match(u)]
 
 
+def cell_url(cell):
+    """URL d'une cellule fr/en du tableau markdown : le dernier lien de la cellule
+    (l'URL est sous le titre, après un éventuel <br>)."""
+    urls = re.findall(r"https?://[^\s<>|]+", cell)
+    return urls[-1] if urls else ""
+
+
 def read_link_rows_md(text):
     """Tableau markdown : en-têtes fr/en/Statut/pages (« statut » = alias interne de
-    « commentaire ») ; colonnes inconnues ignorées."""
+    « commentaire »). Cellules fr/en : « **titre**<br>URL » — l'URL extraite sert au
+    matching, la cellule d'origine est conservée (_cell_fr/_cell_en) pour la réécriture."""
     rows = md_table_rows(text)
     if not rows:
         return []
@@ -410,9 +431,13 @@ def read_link_rows_md(text):
     idx = {c: header.index(c) for c in LINK_COLUMNS if c in header}
     result = []
     for r in rows[1:]:
-        row = {c: (r[i] if i < len(r) else "") for c, i in idx.items()}
-        if (row.get("fr") or "").strip():
-            result.append({c: (row.get(c) or "").strip() for c in LINK_COLUMNS})
+        raw = {c: (r[i] if i < len(r) else "") for c, i in idx.items()}
+        if not cell_url(raw.get("fr") or ""):
+            continue  # ligne sans URL FR : inutile
+        row = {c: (raw.get(c) or "").strip() for c in LINK_COLUMNS}
+        row["fr"], row["_cell_fr"] = cell_url(raw["fr"]), raw["fr"].strip()
+        row["en"], row["_cell_en"] = cell_url(raw.get("en") or ""), (raw.get("en") or "").strip()
+        result.append(row)
     return result
 
 
@@ -801,15 +826,20 @@ def link_inventory():
         lines = [
             f"# Liens externes FR → EN — {DOC}",
             "",
-            "Édition : directement sur GitHub (tableau markdown). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
+            "Édition : directement sur GitHub (tableau markdown). Cellules fr/en : `**titre évocateur**<br>URL` (colonne en : `**Version anglaise**<br>URL`). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
             "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - À valider`.",
+            "Les `<wbr>` dans les URL permettent le retour à la ligne à l'affichage ; ils sont ignorés par le script.",
             "",
             "| fr | en | Statut | pages |",
             "|---|---|---|---|",
         ]
         lines += [
-            "| " + " | ".join(md_escape_url(r[c]) if c in ("fr", "en") else md_escape(r[c])
-                              for c in LINK_COLUMNS) + " |"
+            "| " + " | ".join(
+                md_cell(r["fr"], r.get("_cell_fr")) if c == "fr"
+                else md_cell(r["en"], r.get("_cell_en")) if c == "en"
+                else md_escape(r[c])
+                for c in LINK_COLUMNS
+            ) + " |"
             for r in result
         ]
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -817,7 +847,7 @@ def link_inventory():
         with target.open("w", encoding="utf-8-sig", newline="") as f:
             fieldnames = LINK_COLUMNS[:2] + [STATUS_COLUMN] + LINK_COLUMNS[2:]
             writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=LINKS_DELIMITER,
-                                    lineterminator="\n")
+                                    lineterminator="\n", extrasaction="ignore")
             writer.writeheader()
             for n, row in enumerate(result, start=2):  # ligne 1 = en-têtes
                 writer.writerow({**row, STATUS_COLUMN: STATUS_FORMULA.format(n=n)})
