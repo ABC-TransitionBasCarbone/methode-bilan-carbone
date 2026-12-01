@@ -31,9 +31,9 @@ REFS_DIR est obligatoire : aucune table n'est lue dans ce repo.
 Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, en, Statut, pages) :
 - format markdown (tableau) ou CSV : séparateur « ; », UTF-8 avec BOM (le script lit aussi
   un CSV à virgules et un CSV réenregistré par Excel en Windows-1252) ;
-- en markdown, les cellules fr/en sont « **titre évocateur**<br>URL » (colonne en :
-  « **Version anglaise**<br>URL ») — l'URL extraite sert au matching, le titre est
-  conservé à la réécriture ;
+- en markdown, les cellules fr/en sont des liens cliquables « [titre évocateur](url) »
+  (colonne en : « [Version anglaise](url) ») — l'URL extraite du lien sert au matching,
+  le titre est conservé à la réécriture ;
 - colonne Statut (« commentaire » en CSV) : FR (colonne EN encore en français, défaut),
   EN - Validé, EN - À valider ;
 - colonne « identique ? » (CSV uniquement) : formule Excel =SI(A=B;…) écrite par
@@ -328,23 +328,15 @@ def md_escape(s):
     return s.replace("|", "\\|")
 
 
-def md_escape_url(s):
-    """Échappe une cellule URL et y insère des <wbr> après « / », « ? » et « & » pour que
-    GitHub puisse couper la ligne à ces endroits dans le rendu tableau (les <wbr> sont
-    retirés à la lecture : l'URL reste exacte)."""
-    if "://" not in s:
-        return md_escape(s)
-    return md_escape(re.sub(r"(?<=/)(?!/)|(?<=[?&])", "<wbr>", s))
-
-
 def md_cell(url, cell):
-    """Cellule fr/en du tableau liens : « **titre**<br>URL ». Cellule d'origine si elle est
-    conservée (_cell_fr/_cell_en), sinon titre par défaut = domaine de l'URL."""
+    r"""Cellule fr/en du tableau liens : lien cliquable « [titre](url) » (on ne voit que le
+    titre). Cellule d'origine si conservée (_cell_fr/_cell_en), sinon titre = domaine.
+    Les parenthèses de l'URL sont échappées (\( \)) pour ne pas casser le lien markdown."""
     if cell:
         return cell
-    domain = urllib.parse.urlparse(url).netloc if url else ""
-    label = f"**{md_escape(domain)}**<br>" if domain else ""
-    return label + md_escape_url(url)
+    label = urllib.parse.urlparse(url).netloc if url else ""
+    url = md_escape(url).replace("(", "\\(").replace(")", "\\)")
+    return f"[{md_escape(label)}]({url})" if label else url
 
 
 def load_image_map():
@@ -413,16 +405,22 @@ def external_urls(text):
     return [u for u in urls if not GUIDE_URL_RE.match(u)]
 
 
+LINK_MD_RE = re.compile(r"\]\(((?:[^()\\]|\\.)*)\)")
+
+
 def cell_url(cell):
-    """URL d'une cellule fr/en du tableau markdown : le dernier lien de la cellule
-    (l'URL est sous le titre, après un éventuel <br>)."""
+    """URL d'une cellule fr/en du tableau markdown : dernier lien « [texte](url) » ;
+    à défaut, dernier URL nue (rétrocompat « **titre**<br>url »)."""
+    links = LINK_MD_RE.findall(cell)
+    if links:
+        return re.sub(r"\\(.)", r"\1", links[-1])
     urls = re.findall(r"https?://[^\s<>|]+", cell)
     return urls[-1] if urls else ""
 
 
 def read_link_rows_md(text):
     """Tableau markdown : en-têtes fr/en/Statut/pages (« statut » = alias interne de
-    « commentaire »). Cellules fr/en : « **titre**<br>URL » — l'URL extraite sert au
+    « commentaire »). Cellules fr/en : « [titre](url) » — l'URL extraite du lien sert au
     matching, la cellule d'origine est conservée (_cell_fr/_cell_en) pour la réécriture."""
     rows = md_table_rows(text)
     if not rows:
@@ -826,9 +824,8 @@ def link_inventory():
         lines = [
             f"# Liens externes FR → EN — {DOC}",
             "",
-            "Édition : directement sur GitHub (tableau markdown). Cellules fr/en : `**titre évocateur**<br>URL` (colonne en : `**Version anglaise**<br>URL`). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
+            "Édition : directement sur GitHub (tableau markdown). Cellules fr/en : lien cliquable `[titre évocateur](url)` (colonne en : `[Version anglaise](url)` ou `*à renseigner*`). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
             "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - À valider`.",
-            "Les `<wbr>` dans les URL permettent le retour à la ligne à l'affichage ; ils sont ignorés par le script.",
             "",
             "| fr | en | Statut | pages |",
             "|---|---|---|---|",
