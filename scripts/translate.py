@@ -31,9 +31,11 @@ REFS_DIR est obligatoire : aucune table n'est lue dans ce repo.
 Table des liens (liens/<DOC>.md dans docs-de-reference-traduction, colonnes fr, en, Statut, pages) :
 - format markdown (tableau) ou CSV : séparateur « ; », UTF-8 avec BOM (le script lit aussi
   un CSV à virgules et un CSV réenregistré par Excel en Windows-1252) ;
-- en markdown, les cellules fr/en sont des liens cliquables « [titre évocateur](url) »
-  (colonne en : « [Version anglaise](url) ») — l'URL extraite du lien sert au matching,
-  le titre est conservé à la réécriture ;
+- en markdown, les cellules fr/en sont des liens cliquables « [titre](url) » (seul le
+  titre s'affiche, en bleu cliquable ; colonne en sans équivalent EN :
+  « [**Version anglaise**](url FR) ») — l'URL extraite du lien sert au matching, le titre
+  est conservé à la réécriture ; l'ancien format « **titre**<br>url » est accepté à la
+  lecture et converti en lien cliquable à l'écriture ;
 - colonne Statut (« commentaire » en CSV) : FR (colonne EN encore en français, défaut),
   EN - Validé, EN - À valider ;
 - colonne « identique ? » (CSV uniquement) : formule Excel =SI(A=B;…) écrite par
@@ -328,13 +330,19 @@ def md_escape(s):
     return s.replace("|", "\\|")
 
 
-def md_cell(url, cell):
-    r"""Cellule fr/en du tableau liens : lien cliquable « [titre](url) » (on ne voit que le
-    titre). Cellule d'origine si conservée (_cell_fr/_cell_en), sinon titre = domaine.
-    Les parenthèses de l'URL sont échappées (\( \)) pour ne pas casser le lien markdown."""
-    if cell:
+def md_cell(url, cell, label=None):
+    r"""Cellule fr/en du tableau liens : lien cliquable « [titre](url) » (seul le titre
+    s'affiche, en bleu cliquable). Cellule d'origine conservée si c'est déjà un lien ;
+    ancien format « **titre**<br>url » converti (le titre devient le libellé du lien) ;
+    sinon libellé = `label`, à défaut le domaine de l'URL. Les parenthèses de l'URL sont
+    échappées (\( \)) pour ne pas casser le lien markdown."""
+    if cell and LINK_MD_RE.search(cell):
         return cell
-    label = urllib.parse.urlparse(url).netloc if url else ""
+    if cell:
+        head = re.split(r"<br\s*/?>", cell, maxsplit=1)[0].strip()
+        if head and not re.match(r"https?://", head):  # ancien format « **titre**<br>url »
+            label = head
+    label = label or (urllib.parse.urlparse(url).netloc if url else "")
     url = md_escape(url).replace("(", "\\(").replace(")", "\\)")
     return f"[{md_escape(label)}]({url})" if label else url
 
@@ -420,8 +428,9 @@ def cell_url(cell):
 
 def read_link_rows_md(text):
     """Tableau markdown : en-têtes fr/en/Statut/pages (« statut » = alias interne de
-    « commentaire »). Cellules fr/en : « [titre](url) » — l'URL extraite du lien sert au
-    matching, la cellule d'origine est conservée (_cell_fr/_cell_en) pour la réécriture."""
+    « commentaire »). Cellules fr/en : « [titre](url) » (ancien format « **titre**<br>url »
+    accepté) — l'URL extraite sert au matching, la cellule d'origine est conservée
+    (_cell_fr/_cell_en) pour la réécriture."""
     rows = md_table_rows(text)
     if not rows:
         return []
@@ -824,7 +833,7 @@ def link_inventory():
         lines = [
             f"# Liens externes FR → EN — {DOC}",
             "",
-            "Édition : directement sur GitHub (tableau markdown). Cellules fr/en : lien cliquable `[titre évocateur](url)` (colonne en : `[Version anglaise](url)` ou `*à renseigner*`). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
+            "Édition : directement sur GitHub (tableau markdown). Cellules fr/en : lien cliquable `[titre](url)` — seul le titre s'affiche, en bleu cliquable (colonne en sans équivalent EN : `[**Version anglaise**](url FR)`). Une URL FR terminée par `*` est un préfixe (`https://x.org/fr/*` → `https://x.org/en/*`).",
             "Statut : `FR` (colonne EN encore en français), `EN - Validé`, `EN - À valider`.",
             "",
             "| fr | en | Statut | pages |",
@@ -833,7 +842,7 @@ def link_inventory():
         lines += [
             "| " + " | ".join(
                 md_cell(r["fr"], r.get("_cell_fr")) if c == "fr"
-                else md_cell(r["en"], r.get("_cell_en")) if c == "en"
+                else md_cell(r["en"] or r["fr"], r.get("_cell_en"), "**Version anglaise**") if c == "en"
                 else md_escape(r[c])
                 for c in LINK_COLUMNS
             ) + " |"
