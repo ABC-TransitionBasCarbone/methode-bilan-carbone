@@ -1,0 +1,21 @@
+{
+  "name": "methode-bilan-carbone-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serveur MCP exposant la méthode Bilan Carbone® (lecture et recherche dans les pages markdown).",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.0"
+  }
+}

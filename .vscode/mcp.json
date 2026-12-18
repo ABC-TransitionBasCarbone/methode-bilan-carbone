@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "methode-bilan-carbone": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/mcp/src/index.ts"]
+    }
+  }
+}
